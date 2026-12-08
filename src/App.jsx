@@ -1,185 +1,114 @@
 import { useEffect, useState } from 'react'
 import logo from './assets/chasing5-logo.png'
+import { detailPages, detailPattern, origin, pages, titleFor } from '../shared/routes.mjs'
+import { Link } from './navigation.jsx'
+import { usePath } from './router.js'
+import { Icon, Time } from './components.jsx'
+import { About, Analytics, BetDetail, Bets, Missing, Overview, Responsible, RoundDetail, Rounds, Transactions } from './pages.jsx'
 import './App.css'
 
-const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' })
-const sydneyDate = new Intl.DateTimeFormat('en-AU', {
-  timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
-const calendarDate = new Intl.DateTimeFormat('en-AU', {
-  timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',
-})
-const cash = (cents) => cents == null ? '—' : money.format(cents / 100)
-const date = (value) => value ? (value.length === 10 ? calendarDate : sydneyDate).format(new Date(value)) : 'Date unavailable'
-const price = (value) => value == null ? '' : new Intl.NumberFormat('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value)
-const labels = {
-  pending: 'Pending', won: 'Won', lost: 'Lost', void: 'Void', 'partially-voided': 'Partially voided',
-  'cash-out': 'Cash-out', open: 'In progress', ended: 'Ended', completed: 'Completed',
-}
-const pendingLabel = (count) => count + (count === 1 ? ' pending bet' : ' pending bets')
-const entries = { deposits: 'Deposit', withdrawals: 'Withdrawal', adjustments: 'Adjustment' }
+const navigation = [
+  ['/', 'Overview','home'],['/rounds','Rounds','rounds'],['/bets','Bet archive','bets'],['/analytics','Analytics','analytics'],
+  ['/transactions','Transactions','transactions'],['/about','About','about'],['/responsible-gambling','Responsible gambling','support'],
+]
+const views = {'/':Overview,'/rounds':Rounds,'/bets':Bets,'/analytics':Analytics,'/transactions':Transactions,'/about':About,'/responsible-gambling':Responsible}
 
-function Status({ value }) {
-  return value && <span className={'badge ' + value}>{labels[value]}</span>
+function Brand() {
+  return <Link to="/" className="brand" aria-label="Chasing5 overview"><img src={logo} alt="" width="48" height="48"/><span>CHASING<b>5</b><small>Historical tracker</small></span></Link>
 }
-
-function Metrics({ items }) {
-  return <dl className="metrics">{items.map(([name, value]) => (
-    <div key={name}><dt>{name}</dt><dd>{value}</dd></div>
-  ))}</dl>
+function NavItem({ item:[href,label,icon], path, short=false }) {
+  const active=href==='/' ? path==='/' : path===href || path.startsWith(href+'/')
+  return <Link to={href} className={'nav-item'+(active?' active':'')} aria-current={active?'page':undefined} aria-label={label}>
+    <Icon name={icon}/><span>{short && icon==='bets'?'Bets':label}</span>
+  </Link>
 }
-
-function Selections({ rows }) {
-  return rows.length > 0 && <ul className="selections">{rows.map((row) => (
-    <li key={row.id}><span>{row.title}</span><span>{price(row.odds)}</span><Status value={row.status} /></li>
-  ))}</ul>
-}
-
-function Group({ group }) {
-  return <div className="group">
-    <div className="group-title">
-      <div><strong>{group.title}</strong>
-        {group.eventAt && <time dateTime={group.eventAt}>{date(group.eventAt)}</time>}
-      </div>
-      {group.odds != null && <span>Group odds {price(group.odds)}</span>}
-    </div>
-    <Selections rows={group.selections} />
-    {group.groups.map((child) => <Group key={child.id} group={child} />)}
+function MobileNavigation({ path }) {
+  const [menu,setMenu]=useState(false)
+  useEffect(()=>{if(menu)document.querySelector('#mobile-extra a')?.focus()},[menu])
+  return <div className="mobile-navigation" onKeyDown={(e)=>{if(e.key==='Escape'){setMenu(false);document.getElementById('mobile-more')?.focus()}}}>
+    {menu && <nav id="mobile-extra" className="mobile-extra" aria-label="Additional pages">
+      {navigation.slice(4).map(item=><NavItem key={item[0]} item={item} path={path}/>)}
+    </nav>}
+    <nav className="mobile-tabs" aria-label="Mobile navigation">
+      {navigation.slice(0,4).map(item=><NavItem key={item[0]} item={item} path={path} short/>)}
+      <button id="mobile-more" type="button" className={'nav-item'+(menu?' active':'')} aria-expanded={menu} aria-controls={menu?'mobile-extra':undefined} onClick={()=>setMenu(!menu)}><Icon name="more"/><span>More</span></button>
+    </nav>
   </div>
 }
-
-function Bet({ bet }) {
-  return <details className="bet" id={'bet-' + bet.id}>
-    <summary>
-      <span className="bet-title"><strong>{bet.title}</strong><small>{date(bet.placedAt)}{bet.round && ' · Round ' + bet.round}</small></span>
-      <span className="bet-money"><small>Stake</small>{cash(bet.stake)}</span>
-      <span className="bet-money"><small>Actual return</small>{cash(bet.actualReturn)}</span>
-      <Status value={bet.status} />
-      <span className="chevron" aria-hidden="true" />
-    </summary>
-    <div className="bet-details">
-      <Metrics items={[
-        ['Original odds', price(bet.originalOdds) || '—'],
-        ['Boosted odds', price(bet.boostedOdds) || '—'],
-        ['Quoted return', cash(bet.potentialReturn)],
-        ['Round', bet.round ?? '—'],
-      ]} />
-      {bet.groups.map((group) => <Group key={group.id} group={group} />)}
-      <Selections rows={bet.selections} />
-      {!bet.groups.length && !bet.selections.length && <p className="muted">No selections recorded.</p>}
-    </div>
-  </details>
+function Sync({ data, failed }) {
+  return <div className="sync" role="status"><i className={failed || data?.stale ? 'offline' : data ? 'online' : ''} aria-hidden="true"/>
+    <div><strong>{failed || data?.stale ? 'Sync unavailable' : data ? 'Spreadsheet synced' : 'Syncing spreadsheet'}</strong>
+      {data && <small>Last synced <Time value={data.syncedAt}/></small>}</div>
+  </div>
 }
-
-function Dashboard({ data }) {
-  const { totals, bets, rounds, transactions } = data
-  const active = rounds.find((round) => round.status === 'open')
-  const activeBets = active ? bets.filter((bet) => bet.round === active.number) : []
-  const wins = active?.wins ?? 0
-  return <>
-    <section id="tracker" className="overview" aria-label="Financial overview">
-      <div className="card primary">
-        <p>Realised profit / loss</p>
-        <strong className={totals.realised < 0 ? 'negative' : 'positive'}>{cash(totals.realised)}</strong>
-        <Metrics items={[
-          ['Settled stakes', cash(totals.staked)], ['Actual returns', cash(totals.returned)], ['Pending stakes', cash(totals.pendingStake)],
-        ]} />
-      </div>
-      <div className="card progress">
-        <p>Current round</p>
-        <strong>{active ? 'Round ' + active.number : 'No open round'}</strong>
-        {active && <>
-          <Status value={active.status} />
-          <div className="steps" aria-hidden="true">{[1, 2, 3, 4, 5].map((step) => <span key={step} className={step <= wins ? 'filled' : ''}>{step}</span>)}</div>
-          <small>{wins} of 5 settled wins · {pendingLabel(active.pending)}</small>
-          <ul className="round-bets">{activeBets.map((bet) => (
-            <li key={bet.id}><a href={'#bet-' + bet.id}>{bet.title}</a></li>
-          ))}</ul>
-        </>}
-      </div>
-    </section>
-    <div className="cashflow">
-      {[['Deposits', totals.deposits], ['Withdrawals', totals.withdrawals], ['Adjustments', totals.adjustments]].map(([label, value]) => (
-        <div className="card" key={label}><p>{label}</p><strong>{cash(value)}</strong></div>
-      ))}
-    </div>
-    <section id="history">
-      <div className="section-title"><h2>Bet history</h2><span>{bets.length} {bets.length === 1 ? 'record' : 'records'}</span></div>
-      {bets.length ? <div className="card records">{bets.map((bet) => <Bet key={bet.id} bet={bet} />)}</div> :
-        <p className="card empty">No bets have been recorded yet.</p>}
-    </section>
-    <section id="rounds">
-      <div className="section-title"><h2>Rounds</h2><span>{rounds.filter((round) => round.status === 'completed').length} completed</span></div>
-      {rounds.length ? <ul className="card records flat-list">{rounds.map((round) => (
-        <li key={round.number}><div><strong>Round {round.number}</strong><small>{date(round.startedAt)}{round.endedAt && round.endedAt !== round.startedAt && ' – ' + date(round.endedAt)}</small></div>
-          <span>{round.wins} / 5 wins{round.pending > 0 && <small>{pendingLabel(round.pending)}</small>}</span>
-          <span>{cash(round.realised)}</span><Status value={round.status} /></li>
-      ))}</ul> : <p className="card empty">No rounds have been recorded yet.</p>}
-    </section>
-    <section id="ledger">
-      <div className="section-title"><h2>Transaction ledger</h2></div>
-      {transactions.length ? <ul className="card records flat-list ledger">{transactions.map((entry) => (
-        <li key={entry.id}><div><strong>{entries[entry.type]}</strong><small>{date(entry.recordedAt)}</small></div>
-          <span>{cash(entry.type === 'withdrawals' ? -entry.amount : entry.amount)}</span></li>
-      ))}</ul> : <p className="card empty">No deposits, withdrawals or adjustments have been recorded yet.</p>}
-    </section>
-  </>
-}
-
-export default function App() {
-  const [data, setData] = useState(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
+function useTracker() {
+  const [data,setData]=useState(null)
+  const [failed,setFailed]=useState(false)
+  const [attempt,setAttempt]=useState(0)
+  useEffect(()=>{
+    const controller=new AbortController()
     let timer
     async function refresh() {
       try {
-        const response = await fetch('/api/tracker', { signal: controller.signal, cache: 'no-store' })
-        if (!response.ok) throw new Error('Tracker unavailable')
-        const next = await response.json()
-        if (!controller.signal.aborted) {
-          setData(next)
-          setFailed(false)
-        }
+        const response=await fetch('/api/tracker',{signal:controller.signal,cache:'no-store'})
+        if(!response.ok) throw new Error('Tracker unavailable')
+        const snapshot=await response.json()
+        if(!controller.signal.aborted){setData(snapshot);setFailed(false)}
       } catch {
-        if (!controller.signal.aborted) setFailed(true)
+        if(!controller.signal.aborted)setFailed(true)
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(refresh, 60_000)
+        if(!controller.signal.aborted)timer=setTimeout(refresh,60_000)
       }
     }
     refresh()
-    return () => { controller.abort(); clearTimeout(timer) }
-  }, [attempt])
-
+    return ()=>{controller.abort();clearTimeout(timer)}
+  },[attempt])
+  return {data,failed,retry:()=>setAttempt(value=>value+1)}
+}
+function useMetadata(path,title,description) {
+  useEffect(()=>{
+    document.title=titleFor(title)
+    for(const [selector,tag,attrs] of [
+      ['meta[name="description"]','meta',{name:'description',content:description}],
+      ['link[rel="canonical"]','link',{rel:'canonical',href:origin+path}],
+    ]){
+      const element=document.querySelector(selector) ?? document.createElement(tag)
+      for(const [name,value] of Object.entries(attrs))element.setAttribute(name,value)
+      if(!element.isConnected)document.head.append(element)
+    }
+  },[path,title,description])
+}
+export default function App() {
+  const path=usePath()
+  const {data,failed,retry}=useTracker()
+  const detail=detailPattern.exec(path)
+  const id=detail?.[2]
+  const View=(detail?.[1]==='bets'?BetDetail:detail?.[1]==='rounds'?RoundDetail:views[path]) ?? Missing
+  const meta=pages[path] ?? detailPages['/'+detail?.[1]+'/detail'] ?? ['Page unavailable','This Chasing5 page could not be found.']
+  const title=detail?.[1]==='rounds' ? 'Round '+id
+    : detail?.[1]==='bets' ? data?.bets.find((bet)=>bet.id===id)?.title ?? meta[0] : meta[0]
+  const staticPage=View===About || View===Responsible || View===Missing
+  useMetadata(path,title,meta[1])
   return <>
-    <header><nav className="shell" aria-label="Main navigation">
-      <a className="brand" href="#home"><img src={logo} alt="" width="42" height="42" />CHASING <b>5</b></a>
-      <div className="links"><a href="#tracker">Overview</a><a href="#history">Bet history</a><a href="#rounds">Rounds</a><a href="#ledger">Ledger</a></div>
-    </nav></header>
-    <main id="home" className="shell">
-      <div className="intro">
-        <div><h1>Historical tracker</h1><p>Bet history, round results and financial activity.</p></div>
-        {data && <p className="sync"><span className={data.stale || failed ? 'offline' : ''} />
-          Last synchronised <time dateTime={data.syncedAt}>{date(data.syncedAt)}</time></p>}
-      </div>
-      {(failed || data?.stale) && <div className="card notice" role="status">
-        <span>{data ? 'Live sync is unavailable. Showing the last synchronised records.' : 'The tracker is temporarily unavailable.'}</span>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button>
-      </div>}
-      {data?.issues > 0 && <p className="card notice" role="status">Some spreadsheet records need review. Totals reflect verified amounts.</p>}
-      {!data && !failed && <p className="card empty" role="status">Loading tracker records…</p>}
-      {data && <Dashboard data={data} />}
-      <section id="rules" className="archive">
-        <h2>Trial run archive</h2>
-        <details className="card bet"><summary><strong>The One Point Heartbreak</strong><span className="chevron" aria-hidden="true" /></summary>
-          <div className="bet-details"><p>This exhibition run predates the official tracker and is excluded from official totals.</p>
-            <ol><li>{cash(5000)} → {cash(21000)}</li><li>{cash(21000)} → {cash(113400)}</li>
-              <li>{cash(113400)} → {cash(443400)}</li><li>Lost by 1 point</li></ol>
-          </div>
-        </details>
-      </section>
-    </main>
-    <footer className="shell">Chasing 5 <span>AUD · Australia/Sydney</span></footer>
+    <a className="skip" href="#main-content">Skip to content</a>
+    <aside className="sidebar">
+      <Brand/>
+      <nav aria-label="Main navigation">{navigation.map(item=><NavItem key={item[0]} item={item} path={path}/>)}</nav>
+      <div className="sidebar-foot"><Icon name="support" size={17}/><span>Gamble responsibly</span></div>
+    </aside>
+    <div className="workspace">
+      <header className="topbar"><div className="top-inner">
+        <div className="desktop-title">{title}</div><div className="mobile-brand"><Brand/></div>
+        <Sync data={data} failed={failed}/>
+      </div></header>
+      <main id="main-content" className="main-content">
+        {(failed || data?.stale) && <div className="notice" role="status"><span>{data?'Showing the last successful snapshot.':'The tracker is temporarily unavailable.'}</span><button type="button" className="quiet-button" onClick={retry}>Retry sync</button></div>}
+        {data?.issues > 0 && <p className="notice" role="status">Some spreadsheet records need review. Totals reflect verified amounts.</p>}
+        {data || staticPage ? <div className="view" key={path}><View data={data} id={id}/></div>
+          : !failed && <div className="loading" role="status"><img src={logo} alt="" width="58" height="58"/><strong>Loading {title.toLowerCase()}</strong><div className="skeleton"/><div className="skeleton short"/></div>}
+      </main>
+      <footer><span>Chasing5 · AUD · Australia/Sydney</span><Link to="/responsible-gambling">Responsible gambling</Link></footer>
+    </div>
+    <MobileNavigation path={path} key={path}/>
   </>
 }

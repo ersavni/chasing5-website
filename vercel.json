@@ -2,5 +2,15 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/rounds", "destination": "/rounds/index.html" },
+    { "source": "/rounds/:id([0-9]+)", "destination": "/rounds/detail/index.html" },
+    { "source": "/bets", "destination": "/bets/index.html" },
+    { "source": "/bets/:id([a-f0-9]{24})", "destination": "/bets/detail/index.html" },
+    { "source": "/analytics", "destination": "/analytics/index.html" },
+    { "source": "/transactions", "destination": "/transactions/index.html" },
+    { "source": "/about", "destination": "/about/index.html" },
+    { "source": "/responsible-gambling", "destination": "/responsible-gambling/index.html" }
+  ]
 }

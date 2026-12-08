@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { dateOrder, sheetDate } from './dates.mjs'
+import { isSettled, settledNet } from '../shared/reporting.mjs'
 
 const text = (value) => String(value ?? '').trim()
 const key = (value) => text(value).toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -59,7 +60,7 @@ function calculate(bets, transactions) {
   let round
   for (const bet of bets) {
     const pending = bet.status === 'pending'
-    if (!pending && bet.actualReturn === null) continue
+    if (!pending && !isSettled(bet)) continue
     if (!round) {
       round = { number: rounds.length + 1, startedAt: bet.placedAt, endedAt: null, wins: 0, count: 0, pending: 0, realised: 0, status: 'open' }
       rounds.push(round)
@@ -70,7 +71,7 @@ function calculate(bets, transactions) {
       round.pending += 1
       continue
     }
-    const net = bet.actualReturn - bet.stake
+    const net = settledNet(bet)
     totals.realised += net
     totals.staked += bet.stake
     totals.returned += bet.actualReturn
