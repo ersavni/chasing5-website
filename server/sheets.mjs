@@ -1,0 +1,105 @@
+import { sign } from 'node:crypto'
+import { buildTracker, columns } from './tracker.mjs'
+import { SYDNEY } from './dates.mjs'
+
+const workbook = '1iNVGRE1auCaQwJCVVd3RK_7CgqEYBR35FXntJXeg11Y'
+const tokenUrl = 'https://oauth2.googleapis.com/token'
+const minute = 60_000
+
+async function jsonRequest(fetcher, url, options) {
+  const response = await fetcher(url, { ...options, signal: AbortSignal.timeout(10_000) })
+  if (!response.ok) throw new Error('Google API request failed')
+  return response.json()
+}
+
+export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
+  let token
+  let snapshot
+  let retryAt = 0
+  let inFlight
+
+  async function accessToken() {
+    if (token && token.expiresAt > now() + minute) return token.value
+    const { client_email: email, private_key: privateKey } = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '{}')
+    if (!email || !privateKey) throw new Error('Sheets credentials missing')
+    const seconds = Math.floor(now() / 1000)
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const header = encode({ alg: 'RS256', typ: 'JWT' })
+    const claims = encode({
+      iss: email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly',
+      aud: tokenUrl, iat: seconds, exp: seconds + 3600,
+    })
+    const unsigned = header + '.' + claims
+    const signature = sign('RSA-SHA256', Buffer.from(unsigned), privateKey).toString('base64url')
+    const data = await jsonRequest(fetcher, tokenUrl, {
+      method: 'POST', body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + signature,
+      }),
+    })
+    if (!data.access_token) throw new Error('Missing Google access token')
+    token = { value: data.access_token, expiresAt: now() + data.expires_in * 1000 }
+    return token.value
+  }
+
+  async function refresh() {
+    const id = env.GOOGLE_SHEETS_ID || workbook
+    if (!/^[\w-]+$/.test(id)) throw new Error('Invalid spreadsheet ID')
+    const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' + id
+    const headers = { Authorization: 'Bearer ' + await accessToken() }
+    const metadata = await jsonRequest(fetcher, endpoint + '?fields=properties(timeZone),sheets(properties(title))', { headers })
+    const names = metadata.sheets.map(({ properties }) => properties.title)
+      .filter((title) => Object.hasOwn(columns, title) || /^Week \d+$/i.test(title))
+    if (!names.length) throw new Error('Tracker tabs missing')
+    const tabs = {}
+    for (let index = 0; index < names.length; index += 30) {
+      const batch = names.slice(index, index + 30)
+      const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' })
+      for (const title of batch) params.append('ranges', "'" + title + "'")
+      const data = await jsonRequest(fetcher, endpoint + '/values:batchGet?' + params, { headers })
+      if (data.valueRanges?.length !== batch.length) throw new Error('Incomplete Sheets response')
+      batch.forEach((title, position) => { tabs[title] = data.valueRanges[position].values ?? [] })
+    }
+    snapshot = buildTracker(tabs, metadata.properties.timeZone || SYDNEY, new Date(now()).toISOString())
+    retryAt = now() + minute
+    return snapshot
+  }
+
+  return async function load() {
+    if (now() < retryAt) {
+      if (snapshot) return snapshot
+      throw new Error('Tracker unavailable')
+    }
+    inFlight ??= refresh().catch(() => {
+      retryAt = now() + 15_000
+      if (!snapshot) throw new Error('Tracker unavailable')
+      snapshot = { ...snapshot, stale: true }
+      return snapshot
+    }).finally(() => { inFlight = undefined })
+    return inFlight
+  }
+}
+
+export function createTrackerHandler(env) {
+  const load = createTrackerLoader(env)
+  return async (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET')
+      res.writeHead(405).end(JSON.stringify({ error: 'Method unavailable' }))
+      return
+    }
+    try {
+      const data = await load()
+      res.end(JSON.stringify(data))
+    } catch {
+      res.writeHead(503).end(JSON.stringify({ error: 'Tracker temporarily unavailable' }))
+    }
+  }
+}
+
+export function trackerMiddleware(env) {
+  const handler = createTrackerHandler(env)
+  return (req, res, next) => req.url?.split('?')[0] === '/api/tracker' ? handler(req, res) : next()
+}
