@@ -58,20 +58,22 @@ function calculate(bets, transactions) {
   const rounds = []
   let round
   for (const bet of bets) {
-    if (bet.status === 'pending') {
+    const pending = bet.status === 'pending'
+    if (!pending && bet.actualReturn === null) continue
+    if (!round) {
+      round = { number: rounds.length + 1, startedAt: bet.placedAt, endedAt: null, wins: 0, count: 0, pending: 0, realised: 0, status: 'open' }
+      rounds.push(round)
+    }
+    bet.round = round.number
+    if (pending) {
       totals.pendingStake += bet.stake
+      round.pending += 1
       continue
     }
-    if (bet.actualReturn === null) continue
     const net = bet.actualReturn - bet.stake
     totals.realised += net
     totals.staked += bet.stake
     totals.returned += bet.actualReturn
-    if (!round) {
-      round = { number: rounds.length + 1, startedAt: bet.placedAt, endedAt: null, wins: 0, count: 0, realised: 0, status: 'open' }
-      rounds.push(round)
-    }
-    bet.round = round.number
     round.count += 1
     round.realised += net
     if (bet.status === 'won') round.wins += 1

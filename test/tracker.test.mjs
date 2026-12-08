@@ -71,6 +71,36 @@ test('five wins complete a round, a loss ends the next round, and later wins sta
   assert.equal(result.bets[0].round, 3)
 })
 
+test('a fresh workbook with one pending bet opens round one with no realised activity', () => {
+  const result = buildTracker({
+    Bets: head('Bets', ['first', '2026-12-09T04:45:00+11:00', 2.5, 72.97, 89.86, 224.67, 'Pending', 224.67]),
+  })
+  assert.deepEqual(result.rounds, [{
+    number: 1, startedAt: '2026-12-08T17:45:00.000Z', endedAt: null,
+    wins: 0, count: 0, pending: 1, realised: 0, status: 'open',
+  }])
+  assert.equal(result.bets[0].round, 1)
+  assert.equal(result.bets[0].actualReturn, null)
+  assert.deepEqual(result.totals, {
+    realised: 0, staked: 0, returned: 0, pendingStake: 250,
+    deposits: 0, withdrawals: 0, adjustments: 0,
+  })
+  assert.deepEqual(buildTracker({ Bets: head('Bets') }).rounds, [])
+})
+
+test('a pending bet after a verified loss starts the next sequential round', () => {
+  const result = buildTracker({ Bets: head('Bets',
+    bet('next', 3, 'Pending', ''),
+    bet('before', 1, 'Pending', ''),
+    bet('ended', 2, 'Lost', 0),
+  ) })
+  assert.deepEqual(result.rounds.map(({ number, status, wins, count, pending, realised }) =>
+    [number, status, wins, count, pending, realised]), [
+    [2, 'open', 0, 0, 1, 0], [1, 'ended', 0, 1, 1, -5000],
+  ])
+  assert.deepEqual(result.bets.map(({ round }) => round), [2, 1, 1])
+})
+
 test('handles invalid dates, date-only legacy rows and Sydney winter and summer offsets', () => {
   assert.equal(sheetDate('2026-12-08 10:00'), '2026-12-07T23:00:00.000Z')
   assert.equal(sheetDate('2026-06-08 10:00'), '2026-06-08T00:00:00.000Z')
@@ -98,7 +128,7 @@ test('reads optional group event timestamps without changing legacy groups or ac
   assert.equal(record.groups[0].groups[0].eventAt, null)
   assert.equal(record.groups[1].eventAt, null)
   assert.equal(result.issues, 1)
-  assert.equal(result.rounds.length, 0)
+  assert.equal(result.rounds[0].pending, 1)
 })
 
 test('loader coalesces concurrent requests, revalidates and preserves last successful sync on failure', async () => {

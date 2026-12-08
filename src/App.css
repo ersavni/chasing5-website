@@ -24,6 +24,10 @@ h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.08; letter-spacing: -
 .positive { color: var(--accent); }
 .negative { color: #ffacb8; }
 .progress > strong, .cashflow strong { display: block; margin-top: 8px; font-size: 1.35rem; overflow-wrap: anywhere; }
+.progress > .badge { display: inline-block; margin-top: 8px; }
+.round-bets { margin: 12px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.round-bets a { color: var(--accent); text-decoration: underline; }
+.bet { scroll-margin-top: 18px; }
 .steps { display: flex; gap: 7px; margin: 16px 0 10px; }
 .steps span { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #42415a; border-radius: 9px; color: var(--muted); font-size: .85rem; }
 .steps .filled { background: var(--accent); color: #142428; border-color: var(--accent); }

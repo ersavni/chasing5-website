@@ -14,8 +14,9 @@ const date = (value) => value ? (value.length === 10 ? calendarDate : sydneyDate
 const price = (value) => value == null ? '' : new Intl.NumberFormat('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value)
 const labels = {
   pending: 'Pending', won: 'Won', lost: 'Lost', void: 'Void', 'partially-voided': 'Partially voided',
-  'cash-out': 'Cash-out', open: 'Open', ended: 'Ended', completed: 'Completed',
+  'cash-out': 'Cash-out', open: 'In progress', ended: 'Ended', completed: 'Completed',
 }
+const pendingLabel = (count) => count + (count === 1 ? ' pending bet' : ' pending bets')
 const entries = { deposits: 'Deposit', withdrawals: 'Withdrawal', adjustments: 'Adjustment' }
 
 function Status({ value }) {
@@ -48,9 +49,9 @@ function Group({ group }) {
 }
 
 function Bet({ bet }) {
-  return <details className="bet">
+  return <details className="bet" id={'bet-' + bet.id}>
     <summary>
-      <span className="bet-title"><strong>{bet.title}</strong><small>{date(bet.placedAt)}</small></span>
+      <span className="bet-title"><strong>{bet.title}</strong><small>{date(bet.placedAt)}{bet.round && ' · Round ' + bet.round}</small></span>
       <span className="bet-money"><small>Stake</small>{cash(bet.stake)}</span>
       <span className="bet-money"><small>Actual return</small>{cash(bet.actualReturn)}</span>
       <Status value={bet.status} />
@@ -73,6 +74,7 @@ function Bet({ bet }) {
 function Dashboard({ data }) {
   const { totals, bets, rounds, transactions } = data
   const active = rounds.find((round) => round.status === 'open')
+  const activeBets = active ? bets.filter((bet) => bet.round === active.number) : []
   const wins = active?.wins ?? 0
   return <>
     <section id="tracker" className="overview" aria-label="Financial overview">
@@ -86,8 +88,14 @@ function Dashboard({ data }) {
       <div className="card progress">
         <p>Current round</p>
         <strong>{active ? 'Round ' + active.number : 'No open round'}</strong>
-        <div className="steps" aria-hidden="true">{[1, 2, 3, 4, 5].map((step) => <span key={step} className={step <= wins ? 'filled' : ''}>{step}</span>)}</div>
-        <small>{wins} of 5 settled wins</small>
+        {active && <>
+          <Status value={active.status} />
+          <div className="steps" aria-hidden="true">{[1, 2, 3, 4, 5].map((step) => <span key={step} className={step <= wins ? 'filled' : ''}>{step}</span>)}</div>
+          <small>{wins} of 5 settled wins · {pendingLabel(active.pending)}</small>
+          <ul className="round-bets">{activeBets.map((bet) => (
+            <li key={bet.id}><a href={'#bet-' + bet.id}>{bet.title}</a></li>
+          ))}</ul>
+        </>}
       </div>
     </section>
     <div className="cashflow">
@@ -104,7 +112,8 @@ function Dashboard({ data }) {
       <div className="section-title"><h2>Rounds</h2><span>{rounds.filter((round) => round.status === 'completed').length} completed</span></div>
       {rounds.length ? <ul className="card records flat-list">{rounds.map((round) => (
         <li key={round.number}><div><strong>Round {round.number}</strong><small>{date(round.startedAt)}{round.endedAt && round.endedAt !== round.startedAt && ' – ' + date(round.endedAt)}</small></div>
-          <span>{round.wins} / 5 wins</span><span>{cash(round.realised)}</span><Status value={round.status} /></li>
+          <span>{round.wins} / 5 wins{round.pending > 0 && <small>{pendingLabel(round.pending)}</small>}</span>
+          <span>{cash(round.realised)}</span><Status value={round.status} /></li>
       ))}</ul> : <p className="card empty">No rounds have been recorded yet.</p>}
     </section>
     <section id="ledger">
