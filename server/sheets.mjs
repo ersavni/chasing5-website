@@ -6,10 +6,21 @@ const workbook = '1iNVGRE1auCaQwJCVVd3RK_7CgqEYBR35FXntJXeg11Y'
 const tokenUrl = 'https://oauth2.googleapis.com/token'
 const minute = 60_000
 
-async function jsonRequest(fetcher, url, options) {
-  const response = await fetcher(url, { ...options, signal: AbortSignal.timeout(10_000) })
-  if (!response.ok) throw new Error('Google API request failed')
-  return response.json()
+class SyncError extends Error {}
+
+async function jsonRequest(stage, fetcher, url, options) {
+  let response
+  try {
+    response = await fetcher(url, { ...options, signal: AbortSignal.timeout(10_000) })
+  } catch {
+    throw new SyncError(stage + '_network')
+  }
+  if (!response.ok) throw new SyncError(stage + '_http_' + response.status)
+  try {
+    return await response.json()
+  } catch {
+    throw new SyncError(stage + '_response')
+  }
 }
 
 export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
@@ -20,8 +31,14 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
 
   async function accessToken() {
     if (token && token.expiresAt > now() + minute) return token.value
-    const { client_email: email, private_key: privateKey } = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '{}')
-    if (!email || !privateKey) throw new Error('Sheets credentials missing')
+    let credentials
+    try {
+      credentials = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '{}')
+    } catch {
+      throw new SyncError('credentials_json')
+    }
+    const { client_email: email, private_key: privateKey } = credentials ?? {}
+    if (typeof email !== 'string' || !email || typeof privateKey !== 'string' || !privateKey) throw new SyncError('credentials_fields')
     const seconds = Math.floor(now() / 1000)
     const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
     const header = encode({ alg: 'RS256', typ: 'JWT' })
@@ -30,13 +47,18 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
       aud: tokenUrl, iat: seconds, exp: seconds + 3600,
     })
     const unsigned = header + '.' + claims
-    const signature = sign('RSA-SHA256', Buffer.from(unsigned), privateKey).toString('base64url')
-    const data = await jsonRequest(fetcher, tokenUrl, {
+    let signature
+    try {
+      signature = sign('RSA-SHA256', Buffer.from(unsigned), privateKey).toString('base64url')
+    } catch {
+      throw new SyncError('credentials_sign')
+    }
+    const data = await jsonRequest('oauth', fetcher, tokenUrl, {
       method: 'POST', body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + signature,
       }),
     })
-    if (!data.access_token) throw new Error('Missing Google access token')
+    if (!data.access_token) throw new SyncError('oauth_token')
     token = { value: data.access_token, expiresAt: now() + data.expires_in * 1000 }
     return token.value
   }
@@ -46,7 +68,7 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
     if (!/^[\w-]+$/.test(id)) throw new Error('Invalid spreadsheet ID')
     const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' + id
     const headers = { Authorization: 'Bearer ' + await accessToken() }
-    const metadata = await jsonRequest(fetcher, endpoint + '?fields=properties(timeZone),sheets(properties(title))', { headers })
+    const metadata = await jsonRequest('metadata', fetcher, endpoint + '?fields=properties(timeZone),sheets(properties(title))', { headers })
     const names = metadata.sheets.map(({ properties }) => properties.title)
       .filter((title) => Object.hasOwn(columns, title) || /^Week \d+$/i.test(title))
     if (!names.length) throw new Error('Tracker tabs missing')
@@ -55,7 +77,7 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
       const batch = names.slice(index, index + 30)
       const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' })
       for (const title of batch) params.append('ranges', "'" + title + "'")
-      const data = await jsonRequest(fetcher, endpoint + '/values:batchGet?' + params, { headers })
+      const data = await jsonRequest('values', fetcher, endpoint + '/values:batchGet?' + params, { headers })
       if (data.valueRanges?.length !== batch.length) throw new Error('Incomplete Sheets response')
       batch.forEach((title, position) => { tabs[title] = data.valueRanges[position].values ?? [] })
     }
@@ -69,7 +91,8 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
       if (snapshot) return snapshot
       throw new Error('Tracker unavailable')
     }
-    inFlight ??= refresh().catch(() => {
+    inFlight ??= refresh().catch((error) => {
+      console.error('Chasing 5 Sheets sync failed:', error instanceof SyncError ? error.message : 'snapshot_processing')
       retryAt = now() + 15_000
       if (!snapshot) throw new Error('Tracker unavailable')
       snapshot = { ...snapshot, stale: true }
