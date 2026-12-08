@@ -8,6 +8,27 @@ const minute = 60_000
 
 class SyncError extends Error {}
 
+export function parseServiceAccount(value = '') {
+  const text = value.trim()
+    .replace(/^GOOGLE_SERVICE_ACCOUNT_JSON\s*=\s*/, '')
+    .replace(/^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
+    .replace(/^'([\s\S]*)'$/, '$1')
+    .trim()
+  if (!text) throw new SyncError('credentials_missing')
+  const normalized = text.replace(/"private_key"\s*:\s*"((?:\\[\s\S]|[^"\\])*)"/, (field) =>
+    field.replace(/\r?\n/g, '\\n'))
+  let credentials
+  try {
+    credentials = JSON.parse(normalized)
+    if (typeof credentials === 'string') credentials = JSON.parse(credentials)
+  } catch {
+    throw new SyncError('credentials_json')
+  }
+  const { client_email: email, private_key: privateKey } = credentials ?? {}
+  if (typeof email !== 'string' || !email || typeof privateKey !== 'string' || !privateKey) throw new SyncError('credentials_fields')
+  return { email, privateKey }
+}
+
 async function jsonRequest(stage, fetcher, url, options) {
   let response
   try {
@@ -31,14 +52,7 @@ export function createTrackerLoader(env, fetcher = fetch, now = Date.now) {
 
   async function accessToken() {
     if (token && token.expiresAt > now() + minute) return token.value
-    let credentials
-    try {
-      credentials = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '{}')
-    } catch {
-      throw new SyncError('credentials_json')
-    }
-    const { client_email: email, private_key: privateKey } = credentials ?? {}
-    if (typeof email !== 'string' || !email || typeof privateKey !== 'string' || !privateKey) throw new SyncError('credentials_fields')
+    const { email, privateKey } = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON)
     const seconds = Math.floor(now() / 1000)
     const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
     const header = encode({ alg: 'RS256', typ: 'JWT' })

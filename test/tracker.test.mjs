@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { test } from 'node:test'
 import { buildTracker, columns } from '../server/tracker.mjs'
 import { dateOrder, sheetDate } from '../server/dates.mjs'
-import { createTrackerLoader } from '../server/sheets.mjs'
+import { createTrackerLoader, parseServiceAccount } from '../server/sheets.mjs'
 
 const head = (name, ...rows) => [columns[name], ...rows]
 const bet = (id, day, result, returned, legacy = '') =>
@@ -139,4 +139,13 @@ test('loader coalesces concurrent requests, revalidates and preserves last succe
   offline = false
   time += 15_001
   assert.equal((await load()).stale, undefined)
+})
+
+test('accepts Google JSON and common secret input wrappers', () => {
+  const expected = { email: 'test@example.test', privateKey: 'first\nsecond\n' }
+  const json = JSON.stringify({ client_email: expected.email, private_key: expected.privateKey })
+  for (const value of [json, "'" + json + "'", JSON.stringify(json), 'GOOGLE_SERVICE_ACCOUNT_JSON=' + json, json.replace(/\\n/g, '\n')]) {
+    assert.deepEqual(parseServiceAccount(value), expected)
+  }
+  assert.throws(() => parseServiceAccount('invalid JSON with undisclosed content'), { message: 'credentials_json' })
 })
