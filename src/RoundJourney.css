@@ -106,6 +106,31 @@
 .journey-totals dd { font-weight: 700; margin-top: 3px; }
 .journey-profit { color: var(--teal); }
 .journey-loss { color: var(--red); }
+.journey-outcome > summary {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #4d4268;
+  border-radius: 9px;
+  color: #e1cdff;
+  background: #1a192d;
+  font-size: .85rem;
+}
+.journey-outcome > summary:hover { border-color: var(--violet); }
+.journey-outcome-content { margin-top: 12px; padding: clamp(12px, 2vw, 20px); background: #0d101b; border: 1px solid var(--line); border-radius: 11px; }
+.journey-outcome-content > p, .journey-outcome-assumptions { color: var(--muted); font-size: .82rem; line-height: 1.55; }
+.journey-outcome-legend { margin-top: 0; }
+.journey-outcome-content > p + .journey-outcome-legend { margin-top: 10px; }
+.journey-outcome .journey-outcome-legend i { width: 20px; flex-basis: 20px; height: 0; border-top: 2px solid var(--teal); border-radius: 0; }
+.journey-outcome .journey-outcome-legend span + span i { border-top: 2px dashed var(--violet); }
+.journey-outcome .journey-outcome-plot { height: clamp(145px, 22vw, 210px); }
+.journey-outcome-plot line { stroke: var(--teal); stroke-width: 2px; }
+.journey-outcome-plot line.outcome-hypothetical { stroke: var(--violet); stroke-dasharray: 6 5; }
+.journey-outcome-plot .data-point { width: 32px; height: 32px; }
+.journey-outcome-plot .data-point.outcome-hypothetical::after { background: var(--violet); }
+.journey-outcome-totals { border-top: 1px solid var(--line); padding-block: 12px; }
+.journey-outcome-totals dd { color: var(--violet); font-variant-numeric: tabular-nums; }
+.journey-outcome-assumptions { display: grid; gap: 7px; }
+.journey-outcome-assumptions strong { color: #e1cdff; }
 @media (max-width: 900px) {
   .journey-track { grid-template-columns: minmax(0, 1fr); }
   .journey-stage { grid-template: auto / var(--node-size) minmax(0, 1fr); }

@@ -4,6 +4,7 @@ import { cash, statuses } from './format.mjs'
 import { Link } from './navigation.jsx'
 import { navigate } from './router.js'
 import { changedSettlements, roundJourney } from './round-journey.mjs'
+import { RoundOutcome } from './RoundOutcome.jsx'
 import './RoundJourney.css'
 
 const symbols = { won: '✓', lost: '×', pending: '…', void: '↺', 'partially-voided': '↺', 'cash-out': '↗' }
@@ -104,6 +105,7 @@ export function RoundJourney({ data, number }) {
         </dl>
         {!number && <Link className="text-link" to={'/rounds/' + selected}>View round <Icon name="arrow" size={16}/></Link>}
       </div>
+      <RoundOutcome journey={journey} key={selected}/>
     </> : <Empty title="No recorded rounds"/>}
   </section>
 }

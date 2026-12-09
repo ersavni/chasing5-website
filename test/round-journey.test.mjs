@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildTracker, columns } from '../server/tracker.mjs'
 import { changedSettlements, roundJourney } from '../src/round-journey.mjs'
+import { roundOutcome } from '../src/round-outcome.mjs'
 
 function snapshot(records, syncedAt) {
-  const bets = records.map(([status, actualReturn, stake = 50], index) => [
-    'bet-' + index, '2026-12-0' + (index + 1), stake, 2, '', 100, status, actualReturn, '', '',
+  const bets = records.map(([status, actualReturn, stake = 50, quote = 100, boostedOdds = ''], index) => [
+    'bet-' + index, '2026-12-0' + (index + 1), stake, 2, boostedOdds, quote, status, actualReturn, '', '',
   ])
   return buildTracker({
     Bets: [columns.Bets, ...bets],
@@ -64,4 +65,48 @@ test('automatic snapshots animate newly confirmed settlement statuses once', () 
   const corrected = roundJourney(snapshot([['Won', 96], ['Lost', 0]], '2026-12-08T00:03:00Z'), 1)
   assert.deepEqual(changedSettlements(refreshed, corrected), [])
   assert.equal(corrected.realised, -400)
+})
+
+test('the recorded first quote seeds a five-win illustration with cent rounding', () => {
+  const journey = roundJourney(snapshot([['Pending', '', 50, 365.54, 7.31]]), 1)
+  const result = roundOutcome(journey)
+  assert.deepEqual(result.points.map(({ gross }) => gross), [36554, 131596, 473744, 1705480, 6139728])
+  assert(result.points.every(({ confirmed }) => !confirmed))
+  assert.equal(result.retained, 848710)
+  assert.equal(result.combined, 6374465)
+  assert.equal(result.remainingWins, 5)
+  assert.equal(result.probability, 1 / 7.31 / 4 ** 4)
+  assert.equal(journey.realised, null)
+})
+
+test('confirmed wins replace quotes and the remaining illustration follows the selected round', () => {
+  const data = snapshot([['Lost', 0], ['Won', 93], ['Pending', '', 60, 177]])
+  const result = roundOutcome(roundJourney(data, 2))
+  assert.deepEqual(result.points.map(({ confirmed, gross }) => [confirmed, gross]), [
+    [true, 9300], [false, 17700], [false, 63720], [false, 229392], [false, 825812],
+  ])
+  assert.equal(result.probability, 1 / 2 / 4 ** 3)
+  const history = roundOutcome(roundJourney(data, 1))
+  assert.deepEqual(history.points.map(({ confirmed, gross }) => [confirmed, gross]), [[true, 0]])
+  assert.equal(history.retained, null)
+  assert.equal(history.combined, null)
+})
+
+test('a recorded loss removes projections and a void stays in the same stage', () => {
+  const result = roundOutcome(roundJourney(snapshot([['Won', 95], ['Void', 50], ['Lost', 0]]), 1))
+  assert.deepEqual(result.points.map(({ stage, source, gross, confirmed }) => [stage, source, gross, confirmed]), [
+    [1, 'won', 9500, true], [2, 'void', 5000, true], [2, 'lost', 0, true],
+  ])
+  assert.equal(result.combined, null)
+})
+
+test('a missing pending quote prevents projection and a completed round shows only confirmed returns', () => {
+  const unavailable = roundOutcome(roundJourney(snapshot([['Pending', '', 50, '']]), 1))
+  assert(unavailable.hasGap)
+  assert.deepEqual(unavailable.points, [])
+  const complete = roundOutcome(roundJourney(snapshot(Array.from({ length: 5 }, () => ['Won', 95])), 1))
+  assert(complete.points.every(({ confirmed }) => confirmed))
+  assert.equal(complete.retained, 4750)
+  assert.equal(complete.combined, 13300)
+  assert.equal(complete.probability, null)
 })

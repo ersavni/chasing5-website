@@ -15,7 +15,10 @@ export function roundJourney(data, number) {
   for (const bet of ordered) {
     const stage = stages[index]
     const settled = isSettled(bet)
-    stage.records.push({ id: bet.id, status: bet.status, stake: bet.stake, actualReturn: settled ? bet.actualReturn : null })
+    stage.records.push({
+      id: bet.id, status: bet.status, stake: bet.stake, actualReturn: settled ? bet.actualReturn : null,
+      potentialReturn: bet.potentialReturn, odds: bet.boostedOdds ?? bet.originalOdds,
+    })
     stage.status = bet.status
     if (settled) {
       realised = (realised ?? 0) + settledNet(bet)
