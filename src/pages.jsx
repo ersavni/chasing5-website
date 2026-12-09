@@ -5,6 +5,7 @@ import { BetCard, BetGroups, BetList, BetMetrics, DateFields, Empty, Icon, Metri
 import { settlementSummary } from '../shared/reporting.mjs'
 import { analytics } from './analytics.mjs'
 import { Chart } from './Chart.jsx'
+import { RoundJourney } from './RoundJourney.jsx'
 import logo from './assets/chasing5-logo.png'
 
 const roundBets = (bets,number) => bets.filter((bet)=>bet.round === number)
@@ -12,9 +13,8 @@ const percent = (value) => value == null ? '—' : new Intl.NumberFormat('en-AU'
 const positive = (number) => number < 0 ? 'down' : 'accent'
 
 export function Overview({ data }) {
-  const { totals, rounds, bets } = data
+  const { totals, bets } = data
   const summary = settlementSummary(bets)
-  const current = rounds.find((round)=>round.status === 'open')
   const latest = bets[0]
   const pending = bets.filter((bet)=>bet.status==='pending').length
   return <>
@@ -31,22 +31,18 @@ export function Overview({ data }) {
       ['Recorded bets',bets.length,summary.wins+' won · '+summary.losses+' lost','bets'],
       ['Recorded deposits',cash(totals.deposits),'Withdrawals '+cash(totals.withdrawals),'transactions'],
     ]}/>
+    <RoundJourney data={data}/>
     <div className="dashboard-grid">
-      <section><SectionHeading title="Current round" to="/rounds" action="Round journal"/>
-        {current ? <RoundCard round={current} bets={roundBets(bets,current.number)} compact/> : <div className="panel"><Empty title="No round in progress">A round begins when a bet is recorded.</Empty></div>}
-      </section>
       <section><SectionHeading title="Latest bet" to="/bets" action="Bet archive"/>
         {latest ? <BetCard bet={latest}/> : <div className="panel"><Empty title="No bets recorded"/></div>}
       </section>
-    </div>
-    <div className="dashboard-grid">
       <section><SectionHeading title="Recent activity" to="/bets" action="All records"/>
         <div className="panel">{bets.length ? <BetList bets={bets.slice(0,4)}/> : <Empty title="No recorded activity"/>}</div>
       </section>
-      <section><SectionHeading title="Financial performance" to="/analytics" action="Explore analytics"/>
-        <Chart title="Cumulative realised P/L" rows={analytics(bets, data.transactions).cumulative.slice(-14)} series={['Realised P/L']} line/>
-      </section>
     </div>
+    <section><SectionHeading title="Financial performance" to="/analytics" action="Explore analytics"/>
+      <Chart title="Cumulative realised P/L" rows={analytics(bets, data.transactions).cumulative.slice(-14)} series={['Realised P/L']} line/>
+    </section>
   </>
 }
 export function Rounds({ data }) {
@@ -68,6 +64,7 @@ export function RoundDetail({ data, id }) {
   return <>
     <Back to="/rounds">All rounds</Back>
     <PageHeading title={'Round '+round.number} description="Round results and associated bets in placement order."/>
+    <RoundJourney data={data} number={round.number}/>
     <RoundCard round={round} bets={bets} detail/>
     <SectionHeading title="Recorded bets"/>
     <div className="panel"><BetList bets={bets}/></div>
